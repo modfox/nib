@@ -45,6 +45,7 @@ struct PreferencesView: View {
                 Toggle("Palm Rejection", isOn: bind(\.palmRejection))
                 Toggle("Tap to Click", isOn: bind(\.tapToClick))
                 Toggle("Three-Finger Swipe", isOn: bind(\.threeFingerSwipe))
+                Toggle("Pinch to Zoom", isOn: bind(\.pinchToZoom))
                 Toggle("Natural Scrolling", isOn: naturalBinding)
                 Picker("Scroll Speed", selection: bind(\.scrollGain)) {
                     Text("Slow").tag(0.20); Text("Medium").tag(0.35); Text("Fast").tag(0.55)

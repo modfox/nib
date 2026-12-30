@@ -40,7 +40,7 @@ launchctl bootout gui/$(id -u)/com.wacom.wacomtablet 2>/dev/null
 ## Features
 - **Pen:** absolute position with in-app 2-point calibration; pressure (0–8191) shaped by an
   adjustable response curve; tilt; side buttons (lower → right-click, upper → middle-click, remappable).
-- **Touch:** 2-finger scroll, tap-to-click, 3-finger swipe (Mission Control / spaces / App Exposé),
+- **Touch:** 2-finger scroll, pinch-to-zoom, tap-to-click, 3-finger swipe (Mission Control / spaces / App Exposé),
   and palm rejection — all toggleable.
 - **UI:** a menu-bar app with quick toggles, a full Preferences window (all settings + a draggable
   pressure-curve editor with live feedback), and an in-app calibration overlay.

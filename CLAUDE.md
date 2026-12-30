@@ -65,7 +65,7 @@ The `run` pipeline:
    CGEvent tablet pointer and proximity events. Before a press, `main.swift` activates the
    app under the pen: a synthesized click doesn't, and only the frontmost app receives
    proximity (pen vs eraser).
-   **Touch:** `TouchGestureEngine` turns frames into scrolling, tap-to-click, 3-finger swipes
+   **Touch:** `TouchGestureEngine` turns frames into scrolling, pinch-to-zoom, tap-to-click, 3-finger swipes
    and palm rejection (gated by pen proximity).
 4. Both post through an **`EventSink`**: `SystemEventSink` in production, a recorder in tests.
 

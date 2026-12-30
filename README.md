@@ -15,7 +15,7 @@ vendor software at runtime.
 
 **Working today:** automatic detection of the connected tablet with hotplug re-resolution;
 pen (position with in-app calibration, an adjustable pressure curve, tilt, remappable side
-buttons), multi-touch (2-finger scroll, tap-to-click, 3-finger swipe, palm rejection), a
+buttons), multi-touch (2-finger scroll, pinch-to-zoom, tap-to-click, 3-finger swipe, palm rejection), a
 menu-bar app and a full preferences window, running as a persistent per-user LaunchAgent.
 
 ## Why I built this
