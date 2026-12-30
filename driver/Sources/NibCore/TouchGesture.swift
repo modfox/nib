@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// Turns touch frames into gestures. v1: two-finger scroll (pan) via CGScrollWheel.
+/// Turns touch frames into gestures: two-finger scroll and pinch, tap-to-click, three-finger swipe.
 /// One-finger touch is intentionally ignored so it doesn't fight the pen for the cursor.
 public final class TouchGestureEngine {
     private var lastCentroid: (x: Double, y: Double)?
@@ -48,6 +48,20 @@ public final class TouchGestureEngine {
     /// (a swipe) isn't briefly misread as a scroll. Kept short so quick 2-finger
     /// navigation flicks still register.
     private let scrollSettle: TimeInterval = 0.06
+
+    /// Pinch-to-zoom: two fingers moving apart or together → trackpad-style magnify events.
+    public var pinchToZoom = true
+    /// What the current two-finger touch turned out to be. Locked until a finger lifts or
+    /// lands, so a scroll never zooms partway through (or the reverse).
+    private enum TwoFingerMode { case undecided, scroll, pinch }
+    private var twoFingerMode = TwoFingerMode.undecided
+    private var startSpread = 0.0
+    private var lastSpread = 0.0
+    private var pinchLocation: CGPoint?
+    /// Movement (touch units, ~3 mm) needed before a two-finger touch is classified.
+    private let twoFingerSlop = 80.0
+    /// Floor for the finger distance, so fingers close together don't produce huge zoom steps.
+    private let minSpread = 400.0
     /// Optional debug sink (stderr) for diagnosing gestures.
     public var debug: ((String) -> Void)?
 
@@ -85,7 +99,7 @@ public final class TouchGestureEngine {
     }
 
     public func handle(_ frame: TouchFrame) {
-        guard enabled, !penBlocking else { lastCentroid = nil; tapActive = false; return }
+        guard enabled, !penBlocking else { endTwoFinger(); tapActive = false; return }
         let down = frame.contacts.filter { $0.down }
         defer { lastCount = down.count }
 
@@ -99,15 +113,47 @@ public final class TouchGestureEngine {
         if tapToClick { updateTap(down) }
         if threeFingerSwipe { updateSwipe(down) }
 
-        // Scroll only for a settled 2-finger touch that never reached 3 fingers.
-        let canScroll = down.count == 2 && !sawThreePlus && (t - sequenceStart) >= scrollSettle
-        guard canScroll else { lastCentroid = nil; return }
+        // Scroll or pinch only for a settled 2-finger touch that never reached 3 fingers.
+        let isTwoFinger = down.count == 2 && !sawThreePlus && (t - sequenceStart) >= scrollSettle
+        guard isTwoFinger else { endTwoFinger(); return }
 
         let cx = down.reduce(0.0) { $0 + Double($1.x) } / 2.0
         let cy = down.reduce(0.0) { $0 + Double($1.y) } / 2.0
 
-        // Only scroll once we have a previous 2-finger centroid (avoids a jump on touch-down).
-        if let last = lastCentroid, lastCount == 2 {
+        let spread = max(minSpread, hypot(Double(down[1].x - down[0].x), Double(down[1].y - down[0].y)))
+
+        // Only act once we have a previous 2-finger centroid (avoids a jump on touch-down).
+        guard let last = lastCentroid, lastCount == 2 else {
+            lastCentroid = (cx, cy)
+            startSpread = spread
+            return
+        }
+
+        if twoFingerMode == .undecided {
+            // Until classified, `lastCentroid` stays at the starting point, so a scroll loses
+            // none of the travel it took to recognize it.
+            let travel = hypot(cx - last.x, cy - last.y)
+            let spreadChange = abs(spread - startSpread)
+            if !pinchToZoom {
+                twoFingerMode = .scroll
+            } else if max(travel, spreadChange) < twoFingerSlop {
+                return
+            } else if spreadChange > travel {
+                twoFingerMode = .pinch
+                pinchLocation = tapMapping?.point(x: Int(cx), y: Int(cy))
+                lastSpread = startSpread
+                postMagnify(0, phase: .began)
+            } else {
+                twoFingerMode = .scroll
+            }
+        }
+
+        if twoFingerMode == .pinch {
+            // Relative change, so the content's scale tracks the distance between the fingers.
+            let magnification = spread / lastSpread - 1
+            if magnification != 0 { postMagnify(magnification, phase: .changed) }
+            lastSpread = spread
+        } else {
             // Raw deltas: touch Y increases downward, X increases rightward.
             let rawDx = (cx - last.x) * scrollGain
             let rawDy = (cy - last.y) * scrollGain
@@ -118,6 +164,25 @@ public final class TouchGestureEngine {
         lastCentroid = (cx, cy)
     }
 
+    /// Finish whatever two-finger gesture is in progress; an app must see every pinch end.
+    private func endTwoFinger() {
+        if twoFingerMode == .pinch { postMagnify(0, phase: .ended) }
+        twoFingerMode = .undecided
+        lastCentroid = nil
+        pinchLocation = nil
+    }
+
+    /// Drop any gesture in progress. Call when frames stop arriving mid-touch (the tablet was
+    /// unplugged, or calibration took over).
+    public func reset() {
+        endTwoFinger()
+        tapActive = false
+        threeStart = nil
+        swipeFired = false
+        sawThreePlus = false
+        lastCount = 0
+    }
+
     private func postScroll(dx: Double, dy: Double) {
         // Plain pixel scroll (horizontal + vertical). Phased/gesture scroll for Safari
         // swipe-navigation is a stretch goal — it felt janky, so we keep simple scrolling.
@@ -125,6 +190,33 @@ public final class TouchGestureEngine {
         guard let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel,
                               wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)
         else { return }
+        sink.post(e)
+    }
+
+    // MARK: - Pinch to zoom
+
+    /// Values of the gesture-phase field, as in IOHIDEventPhaseBits.
+    enum GesturePhase: Int64 { case began = 1, changed = 2, ended = 4 }
+
+    /// CoreGraphics has no public constructor for trackpad gestures. These type and field
+    /// numbers are undocumented; AppKit decodes an event carrying them as `NSEvent.magnify`
+    /// (checked by `TouchGestureTests.testPinchDecodesAsAppKitMagnify`).
+    enum MagnifyEvent {
+        static let type = CGEventType(rawValue: 29)!                              // gesture
+        static let hidType = CGEventField(rawValue: 110)!
+        static let magnification = CGEventField(rawValue: 113)!
+        static let phase = CGEventField(rawValue: 132)!
+        static let zoomHIDType: Int64 = 8                                         // kIOHIDEventTypeZoom
+    }
+
+    private func postMagnify(_ magnification: Double, phase: GesturePhase) {
+        guard let e = CGEvent(source: source) else { return }
+        e.type = MagnifyEvent.type
+        e.setIntegerValueField(MagnifyEvent.hidType, value: MagnifyEvent.zoomHIDType)
+        e.setIntegerValueField(MagnifyEvent.phase, value: phase.rawValue)
+        e.setDoubleValueField(MagnifyEvent.magnification, value: magnification)
+        // Aim at the window under the fingers, which needn't be the one under the cursor.
+        if let p = pinchLocation { e.location = p }
         sink.post(e)
     }
 

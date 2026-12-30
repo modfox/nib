@@ -11,6 +11,8 @@ These are the remaining and possible enhancements.
 - [x] **Developer ID signing + notarization** — a tagged release builds a signed,
       notarized DMG (`driver/RELEASING.md`), so Nib installs on other Macs without a
       self-signed certificate.
+- [x] **Pinch-to-zoom** — two fingers post trackpad-style magnify events, built from
+      undocumented CoreGraphics event fields.
 
 ## Planned
 - [ ] **ExpressKeys / touch-ring** — the tablet's physical buttons and ring (pen reports
@@ -21,7 +23,6 @@ These are the remaining and possible enhancements.
 ## Stretch / ideas
 - [ ] **Safari swipe-navigation** — phased/gesture scroll so a 2-finger horizontal swipe
       triggers back/forward (currently plain horizontal scroll; a phased attempt felt janky).
-- [ ] **Pinch-to-zoom** — needs private CoreGraphics gesture events.
 - [ ] More configurable gesture and pen-button mappings.
 - [ ] **Descriptor auto-parsing** — derive a `DeviceProfile` layout from a submitted HID
       report descriptor (offline generator first; runtime parsing only if a generic

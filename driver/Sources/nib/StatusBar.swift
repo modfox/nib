@@ -65,6 +65,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         touch.palmRejection = config.palmRejection
         touch.tapToClick = config.tapToClick
         touch.threeFingerSwipe = config.threeFingerSwipe
+        touch.pinchToZoom = config.pinchToZoom
         touch.scrollGain = config.scrollGain
         touch.naturalScrolling = effectiveNatural()
         emitter.lowerBarrelAction = config.lowerBarrel
@@ -98,6 +99,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         addCheck(touchMenu, "Palm Rejection", config.palmRejection, #selector(togglePalm))
         addCheck(touchMenu, "Tap to Click", config.tapToClick, #selector(toggleTap))
         addCheck(touchMenu, "3-Finger Swipe", config.threeFingerSwipe, #selector(toggleSwipe))
+        addCheck(touchMenu, "Pinch to Zoom", config.pinchToZoom, #selector(togglePinch))
         addCheck(touchMenu, "Natural Scrolling", effectiveNatural(), #selector(toggleNatural))
         let speed = NSMenuItem(title: "Scroll Speed", action: nil, keyEquivalent: "")
         let speedMenu = NSMenu()
@@ -156,6 +158,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func togglePalm() { config.palmRejection.toggle(); apply() }
     @objc private func toggleTap() { config.tapToClick.toggle(); apply() }
     @objc private func toggleSwipe() { config.threeFingerSwipe.toggle(); apply() }
+    @objc private func togglePinch() { config.pinchToZoom.toggle(); apply() }
     @objc private func toggleNatural() { config.naturalScrolling = !effectiveNatural(); apply() }
     @objc private func setSpeed(_ sender: NSMenuItem) { config.scrollGain = Self.speeds[sender.tag].1; apply() }
     @objc private func setLower(_ sender: NSMenuItem) { config.lowerBarrel = Self.actions[sender.tag].1; apply() }

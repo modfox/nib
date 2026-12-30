@@ -233,6 +233,7 @@ case "run":
         },
         onProfileChange: { p in
             emitter.reset()   // release anything held by the previous/unplugged device
+            touchGesture.reset()
             if let p = p {
                 activeProfile = p
                 log("now driving \(p.name)")
@@ -262,7 +263,7 @@ case "run":
     app.setActivationPolicy(.accessory)
     let statusBar = StatusBarController(config: config, emitter: emitter, touch: touchGesture,
                                         calibration: calibration,
-                                        beforeCalibration: { emitter.reset() },
+                                        beforeCalibration: { emitter.reset(); touchGesture.reset() },
                                         calibrationBounds: { cintiqDisplayBounds(activeProfile) })
     _ = statusBar   // retained for the process lifetime
 
