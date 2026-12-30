@@ -11,7 +11,7 @@ public final class HIDTransport {
     private let vendorID: UInt16
     private let productID: UInt16
     private let onReport: ReportHandler?
-    private let onAttach: (() -> Void)?
+    private let onAttach: ((HIDTransport) -> Void)?
     private let onDetach: (() -> Void)?
 
     /// A connected HID device's USB identity.
@@ -30,8 +30,10 @@ public final class HIDTransport {
         return buf.prefix(Int(n)).map { DeviceInfo(vendorID: $0.vendorID, productID: $0.productID) }
     }
 
+    /// `onAttach` receives the transport itself, so a handler that writes to the device needs
+    /// no capture of the variable it is being assigned to (nil when the closure is made).
     public init(vendorID: UInt16, productID: UInt16,
-                onAttach: (() -> Void)? = nil,
+                onAttach: ((HIDTransport) -> Void)? = nil,
                 onDetach: (() -> Void)? = nil,
                 onReport: ReportHandler? = nil) {
         self.vendorID = vendorID
@@ -40,6 +42,9 @@ public final class HIDTransport {
         self.onDetach = onDetach
         self.onReport = onReport
     }
+
+    /// A matching device appeared. Internal so tests can deliver an attach without hardware.
+    func didAttach() { onAttach?(self) }
 
     /// Open the device and schedule it on the current run loop.
     /// Call CFRunLoopRun() / dispatchMain() afterwards to receive reports.
@@ -62,7 +67,7 @@ public final class HIDTransport {
             { userCtx, _, _ in
                 guard let userCtx else { return }
                 let me = Unmanaged<HIDTransport>.fromOpaque(userCtx).takeUnretainedValue()
-                me.onAttach?()
+                me.didAttach()
             },
             { userCtx, _, _ in
                 guard let userCtx else { return }
