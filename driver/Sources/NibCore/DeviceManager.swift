@@ -52,7 +52,7 @@ public final class DeviceManager {
         for v in vendors {
             let watcher = HIDTransport(
                 vendorID: v, productID: 0,               // any product for this vendor
-                onAttach: { [weak self] in self?.reconcile() },
+                onAttach: { [weak self] _ in self?.reconcile() },
                 onDetach: { [weak self] in self?.reconcile() })   // watch-only: no reports
             watcher.start()
             watchers.append(watcher)
@@ -83,15 +83,20 @@ public final class DeviceManager {
     }
 
     private func bringUp(_ profile: DeviceProfile) {
-        // Capture the transports weakly in their own closures: a transport retains its
-        // onAttach/onReport, so a strong self-capture would cycle and leak the wrapper on
-        // every hotplug swap (the C ctx is freed by stop(), but the Swift object would not).
-        var penT: HIDTransport!
-        penT = HIDTransport(
+        let (penT, touchT) = makeTransports(profile)
+        penT.start()
+        pen = penT
+        touchT.start()
+        touch = touchT
+    }
+
+    /// Build (but don't start) the pen and touch transports for `profile`. On attach each
+    /// sends its enable sequence; without the touch one the sensor reports nothing.
+    func makeTransports(_ profile: DeviceProfile) -> (pen: HIDTransport, touch: HIDTransport) {
+        let penT = HIDTransport(
             vendorID: profile.vendorID, productID: profile.penPID,
-            onAttach: { [weak self, weak penT] in
-                guard let penT else { return }
-                let results = penT.applyFeatures(profile.initSequence)
+            onAttach: { [weak self] transport in
+                let results = transport.applyFeatures(profile.initSequence)
                 self?.handlers.onEnableResult?("pen", results)
             },
             onReport: { [weak self] reportID, payload in
@@ -99,15 +104,10 @@ public final class DeviceManager {
                       let sample = PenReport.parse(payload, profile.pen) else { return }
                 self?.handlers.onPen(sample)
             })
-        penT.start()
-        pen = penT
-
-        var touchT: HIDTransport!
-        touchT = HIDTransport(
+        let touchT = HIDTransport(
             vendorID: profile.vendorID, productID: profile.touchPID,
-            onAttach: { [weak self, weak touchT] in
-                guard let touchT else { return }
-                let results = touchT.applyOutputs(profile.touchEnable)
+            onAttach: { [weak self] transport in
+                let results = transport.applyOutputs(profile.touchEnable)
                 self?.handlers.onEnableResult?("touch", results)
             },
             onReport: { [weak self] reportID, payload in
@@ -115,7 +115,6 @@ public final class DeviceManager {
                       let frame = TouchReport.parse(payload, profile.touch) else { return }
                 self?.handlers.onTouch(frame)
             })
-        touchT.start()
-        touch = touchT
+        return (penT, touchT)
     }
 }

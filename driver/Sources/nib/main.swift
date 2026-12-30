@@ -95,10 +95,9 @@ case "log":
     // Confirm report-0x10 field offsets against real gestures.
     FileHandle.standardError.write("nib: logging pen reports (Ctrl-C to stop)\n".data(using: .utf8)!)
     let profile = detectProfile()
-    var transport: HIDTransport!
-    transport = HIDTransport(
+    let transport = HIDTransport(
         vendorID: profile.vendorID, productID: profile.penPID,
-        onAttach: { enableNativeMode(transport, profile) },
+        onAttach: { enableNativeMode($0, profile) },
         onReport: { reportID, payload in
             guard reportID == profile.pen.reportID, let s = PenReport.parse(payload, profile.pen) else { return }
             let line = String(format: "tiltX=%4d tiltY=%4d | tip=%d barrel=%d barrel2=%d eraser=%d prox=%d | x=%6d y=%6d p=%4d\n",
@@ -114,12 +113,11 @@ case "touchlog":
     // Raw-hex dump of the touch interface (PID 0x0355) to decode the finger report layout.
     FileHandle.standardError.write("nib: logging TOUCH reports (Ctrl-C to stop)\n".data(using: .utf8)!)
     let profile = detectProfile()
-    var touchT: HIDTransport!
-    touchT = HIDTransport(
+    let touchT = HIDTransport(
         vendorID: profile.vendorID, productID: profile.touchPID,
-        onAttach: {
+        onAttach: { transport in
             FileHandle.standardError.write("nib: TOUCH device opened; sending enable…\n".data(using: .utf8)!)
-            enableTouch(touchT, profile)
+            enableTouch(transport, profile)
         },
         onReport: { reportID, payload in
             let hex = payload.map { String(format: "%02x", $0) }.joined(separator: " ")
@@ -143,10 +141,9 @@ case "calibrate":
 
     CGWarpMouseCursorPosition(p1)
     cerr("nib: CALIBRATION — place the pen tip exactly on the cursor dot (upper-left area) and hold still…")
-    var calTransport: HIDTransport!
-    calTransport = HIDTransport(
+    let calTransport = HIDTransport(
         vendorID: profile.vendorID, productID: profile.penPID,
-        onAttach: { enableNativeMode(calTransport, profile) },
+        onAttach: { enableNativeMode($0, profile) },
         onReport: { reportID, payload in
             guard reportID == profile.pen.reportID, let s = PenReport.parse(payload, profile.pen) else { return }
             switch solver.feed(s) {
@@ -305,17 +302,16 @@ case "capture":
     FileHandle.standardError.write("nib: capturing \(ifaces.count) interface(s): \(ifaceList)\n".data(using: .utf8)!)
     var captureTransports: [HIDTransport] = []
     for iface in ifaces {
-        var t: HIDTransport!
-        t = HIDTransport(
+        let t = HIDTransport(
             vendorID: iface.vendor, productID: iface.pid,
-            onAttach: {
+            onAttach: { transport in
                 guard sendEnable else {
                     FileHandle.standardError.write(String(format: "nib: opened 0x%04x (passive)\n", iface.pid).data(using: .utf8)!)
                     return
                 }
                 FileHandle.standardError.write(String(format: "nib: opened 0x%04x; sending best-guess enable\n", iface.pid).data(using: .utf8)!)
-                _ = t.applyFeatures(guess.initSequence)   // best effort; failures are expected on non-pen interfaces
-                _ = t.applyOutputs(guess.touchEnable)      // best effort; failures are expected on non-touch interfaces
+                _ = transport.applyFeatures(guess.initSequence)   // best effort; failures are expected on non-pen interfaces
+                _ = transport.applyOutputs(guess.touchEnable)      // best effort; failures are expected on non-touch interfaces
             },
             onReport: { reportID, payload in
                 let hex = payload.map { String(format: "%02x", $0) }.joined(separator: " ")
