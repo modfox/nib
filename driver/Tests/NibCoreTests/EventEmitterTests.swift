@@ -14,6 +14,56 @@ final class EventEmitterTests: XCTestCase {
                      sink: sink)
     }
 
+    // MARK: Movement deltas (10 raw counts = 1 point)
+
+    private func makeDeltaEmitter(_ sink: RecordingSink) -> EventEmitter {
+        EventEmitter(mapping: DisplayMapping(targetBounds: CGRect(x: 0, y: 0, width: 1000, height: 1000),
+                                             xMax: 10000, yMax: 10000), sink: sink)
+    }
+    private func deltas(_ sink: RecordingSink, _ type: CGEventType) -> [[Int64]] {
+        sink.events.filter { $0.type == type }.map {
+            [$0.getIntegerValueField(.mouseEventDeltaX), $0.getIntegerValueField(.mouseEventDeltaY)]
+        }
+    }
+
+    func testHoverReportsMovement() {
+        let sink = RecordingSink(), em = makeDeltaEmitter(sink)
+        em.handle(sample(x: 5000, y: 5000))
+        em.handle(sample(x: 5050, y: 4970))
+        em.handle(sample(x: 5050, y: 4970))
+        XCTAssertEqual(deltas(sink, .mouseMoved), [[0, 0], [5, -3], [0, 0]])
+    }
+
+    func testDragReportsMovementIncludingThatOfThePress() {
+        let sink = RecordingSink(), em = makeDeltaEmitter(sink)
+        em.handle(sample(x: 5000, y: 5000))
+        em.handle(sample(tip: true, x: 5010, y: 5000))
+        em.handle(sample(tip: true, x: 5030, y: 5020))
+        XCTAssertEqual(deltas(sink, .leftMouseDown), [[0, 0]])
+        XCTAssertEqual(deltas(sink, .leftMouseDragged), [[3, 2]])
+    }
+
+    func testSlowMovementAccumulates() {
+        let sink = RecordingSink(), em = makeDeltaEmitter(sink)
+        for i in 0...50 { em.handle(sample(x: 5000 + 4 * i, y: 5000 - 4 * i)) }   // 0.4 pt a step
+        let d = deltas(sink, .mouseMoved)
+        // 20 points in all; the last may still be held back by floating-point remainder.
+        XCTAssertEqual(Double(d.reduce(0) { $0 + $1[0] }), 20, accuracy: 1)
+        XCTAssertEqual(Double(d.reduce(0) { $0 + $1[1] }), -20, accuracy: 1)
+        XCTAssertTrue(d.allSatisfy { abs($0[0]) <= 1 && abs($0[1]) <= 1 })
+    }
+
+    func testReentryAndRemappingDoNotReportAJump() {
+        let sink = RecordingSink(), em = makeDeltaEmitter(sink)
+        em.handle(sample(x: 1000, y: 1000))
+        em.handle(sample(inRange: false))
+        em.handle(sample(x: 9000, y: 9000))
+        em.setMapping(DisplayMapping(targetBounds: CGRect(x: 5000, y: 0, width: 1000, height: 1000),
+                                     xMax: 10000, yMax: 10000))
+        em.handle(sample(x: 9000, y: 9000))
+        XCTAssertEqual(deltas(sink, .mouseMoved), [[0, 0], [0, 0], [0, 0]])
+    }
+
     func testEraserContactIsAClick() {
         let sink = RecordingSink(), em = makeEmitter(sink)
         var s = sample(); s.inverted = true

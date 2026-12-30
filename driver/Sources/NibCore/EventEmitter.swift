@@ -19,6 +19,9 @@ public final class EventEmitter {
     private var wasSecondary = false
     private var lastPoint = CGPoint.zero
     private var lastInverted = false
+    /// Where the movement reported so far (mouse deltas) has got to. Trails the pen by the
+    /// sub-point remainder; nil when there is no previous position to measure from.
+    private var deltaOrigin: CGPoint?
     private let deviceID: UInt16
     /// From the active profile (see `setProfile`); DTH2420 values until one is set.
     private var vendorID: UInt16 = DeviceProfile.dth2420.vendorID
@@ -70,7 +73,10 @@ public final class EventEmitter {
         self.now = now
     }
 
-    public func setMapping(_ m: DisplayMapping) { self.mapping = m }
+    public func setMapping(_ m: DisplayMapping) {
+        mapping = m
+        deltaOrigin = nil   // positions under the old mapping aren't comparable
+    }
 
     /// Adopt the model-specific values (USB vendor, pressure range) of the active device.
     public func setProfile(_ p: DeviceProfile) {
@@ -114,6 +120,7 @@ public final class EventEmitter {
         if wasSecondary { postButton(upperBarrelAction, down: false, at: pt, clicks: upperClickState) }
         if wasInProximity { postProximity(entering: false, inverted: lastInverted) }
         wasTipDown = false; wasBarrel = false; wasSecondary = false; wasInProximity = false
+        deltaOrigin = nil
     }
 
     /// Re-send proximity-enter for the pen currently in range. macOS delivers proximity
@@ -180,6 +187,13 @@ public final class EventEmitter {
         if type != .mouseMoved {
             e.setIntegerValueField(.mouseEventClickState, value: Int64(tipClickState))
         }
+        if type == .mouseMoved || type == .leftMouseDragged {
+            let (dx, dy) = takeDelta(to: pt)
+            e.setIntegerValueField(.mouseEventDeltaX, value: dx)
+            e.setIntegerValueField(.mouseEventDeltaY, value: dy)
+        } else if deltaOrigin == nil {
+            deltaOrigin = pt
+        }
 
         let rawPressure = Double(s.pressure) / pressureMax     // 0.0 ... 1.0
         pressureObserver?(rawPressure)
@@ -203,6 +217,17 @@ public final class EventEmitter {
         if s.secondaryBarrel { buttons |= 0x4 }
         e.setIntegerValueField(.tabletEventPointButtons, value: buttons)
         sink.post(e)
+    }
+
+    /// Whole points moved since the last reported movement. CGEvent doesn't derive deltas from
+    /// the position, and some apps ignore moves without them (Final Cut Pro doesn't skim its
+    /// timeline). The fields are integers, so the remainder is kept for the next event:
+    /// otherwise slow movement would always report zero.
+    private func takeDelta(to pt: CGPoint) -> (Int64, Int64) {
+        let from = deltaOrigin ?? pt
+        let dx = (pt.x - from.x).rounded(.towardZero), dy = (pt.y - from.y).rounded(.towardZero)
+        deltaOrigin = CGPoint(x: from.x + dx, y: from.y + dy)
+        return (Int64(dx), Int64(dy))
     }
 
     // MARK: - Proximity
